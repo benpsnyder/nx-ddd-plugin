@@ -1,7 +1,7 @@
 {
   "root": "e2e/ddd-e2e",
   "projectType": "application",
-  "sourceRoot": "e2e/ddd-e2e/src",
+  "sourceRoot": "e2e/ddd-e2e/tests",
   "targets": {
     "e2e": {
       "executor": "@nrwl/nx-plugin:e2e",
@@ -12,5 +12,7 @@
     }
   },
   "tags": [],
-  "implicitDependencies": ["ddd"]
+  "implicitDependencies": [
+    "ddd"
+  ]
 }

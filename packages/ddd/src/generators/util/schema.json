@@ -1,6 +1,7 @@
 {
   "$schema": "http://json-schema.org/schema",
-  "$id": "util-options",
+  "cli": "nx",
+  "$id": "util",
   "type": "object",
   "properties": {
     "name": {

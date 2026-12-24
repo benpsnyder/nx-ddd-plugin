@@ -14,8 +14,7 @@
       "executor": "@nrwl/jest:jest",
       "outputs": ["coverage/packages/ddd"],
       "options": {
-        "jestConfig": "packages/ddd/jest.config.js",
-        "passWithNoTests": true
+        "jestConfig": "packages/ddd/jest.config.js"
       }
     },
     "build": {
@@ -40,12 +39,7 @@
           },
           {
             "input": "./packages/ddd",
-            "glob": "generators.json",
-            "output": "."
-          },
-          {
-            "input": "./packages/ddd",
-            "glob": "executors.json",
+            "glob": "collection.json",
             "output": "."
           }
         ]

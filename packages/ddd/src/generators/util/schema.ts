@@ -5,7 +5,7 @@
  * and run json-schema-to-typescript to regenerate this file.
  */
 
-export interface Schema {
+export interface UtilOptions {
   /**
    * Name of the utility library
    */
@@ -29,6 +29,6 @@ export interface Schema {
   /**
    * A type to determine if and how to build the library.
    */
-  type?: 'internal' | 'buildable' | 'publishable';
+  type?: "internal" | "buildable" | "publishable";
   [k: string]: any;
 }

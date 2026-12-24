@@ -1,50 +1,95 @@
-import {
-  checkFilesExist,
-  ensureNxProject,
-  readJson,
-  runNxCommandAsync,
-  uniq,
-} from '@nrwl/nx-plugin/testing';
-describe('ddd e2e', () => {
-  it('should create ddd', async () => {
-    const plugin = uniq('ddd');
-    ensureNxProject('@angular-architects/ddd', 'dist/packages/ddd');
-    await runNxCommandAsync(`generate @angular-architects/ddd:ddd ${plugin}`);
+import { Tree } from '@angular-devkit/schematics';
+import { SchematicTestRunner } from '@angular-devkit/schematics/testing';
+import { readJson, readProjectConfiguration } from '@nrwl/devkit';
+import { createTreeWithEmptyWorkspace } from '@nrwl/devkit/testing';
+import { join } from 'path';
 
-    const result = await runNxCommandAsync(`build ${plugin}`);
-    expect(result.stdout).toContain('Executor ran');
-  }, 120000);
+const root = join(__dirname, '../../../dist/packages/ddd');
+const manifest = require(join(root, 'package.json'));
+const { generators } = require(join(root, manifest.generators));
 
-  describe('--directory', () => {
-    it('should create src in the specified directory', async () => {
-      const plugin = uniq('ddd');
-      ensureNxProject('@angular-architects/ddd', 'dist/packages/ddd');
-      await runNxCommandAsync(
-        `generate @angular-architects/ddd:ddd ${plugin} --directory subdir`
-      );
-      expect(() =>
-        checkFilesExist(`libs/subdir/${plugin}/src/index.ts`)
-      ).not.toThrow();
-    }, 120000);
-  });
+function loadGenerator(name: string) {
+  return require(join(root, generators[name].factory)).default;
+}
 
-  describe('--tags', () => {
-    it('should add tags to the project', async () => {
-      const plugin = uniq('ddd');
-      ensureNxProject('@angular-architects/ddd', 'dist/packages/ddd');
-      await runNxCommandAsync(
-        `generate @angular-architects/ddd:ddd ${plugin} --tags e2etag,e2ePackage`
-      );
-      const project = readJson(`libs/${plugin}/project.json`);
-      expect(project.tags).toEqual(['e2etag', 'e2ePackage']);
-    }, 120000);
-  });
-});
-/*
-      const nxJson = readJson('nx.json');
-      expect(nxJson.projects[plugin].tags).toEqual(['e2etag', 'e2ePackage']);
-      done();
+describe('built DDD plugin', () => {
+  it.each(['init', 'domain', 'feature', 'api', 'ui', 'util'])(
+    'ships the %s generator and its schema',
+    (name) => {
+      expect(loadGenerator(name)).toEqual(expect.any(Function));
+      expect(require(join(root, generators[name].schema)).$id).toBe(name);
+    }
+  );
+
+  it('installs the same layer rules through ng-add and init', async () => {
+    const runner = new SchematicTestRunner(
+      manifest.name,
+      join(root, manifest.schematics)
+    );
+    const file = '.eslintrc.json';
+    const rule = '@nrwl/nx/enforce-module-boundaries';
+    const config = JSON.stringify({
+      overrides: [
+        {
+          rules: {
+            [rule]: [
+              'error',
+              {
+                depConstraints: [
+                  { sourceTag: '*', onlyDependOnLibsWithTags: ['*'] },
+                ],
+              },
+            ],
+          },
+        },
+      ],
     });
+    const angular = Tree.empty();
+    angular.create(file, config);
+    const result = await runner
+      .runSchematicAsync('ng-add', {}, angular)
+      .toPromise();
+    const nx = createTreeWithEmptyWorkspace(2);
+    nx.write(file, config);
+    await loadGenerator('init')(nx, {});
+    const lint = readJson(nx, file);
+    expect(JSON.parse(result.readContent(file))).toEqual(lint);
+    expect(
+      lint.overrides[0].rules[rule][1].depConstraints.map(
+        ({ sourceTag }) => sourceTag
+      )
+    ).toEqual([
+      'type:app',
+      'type:api',
+      'type:feature',
+      'type:ui',
+      'type:domain-logic',
+      'domain:shared',
+    ]);
+  });
+
+  it('generates a domain and a feature using the packaged templates', async () => {
+    const tree = createTreeWithEmptyWorkspace(2);
+    tree.write('.gitignore', 'node_modules');
+    await loadGenerator('domain')(tree, { name: 'orders' });
+    await loadGenerator('feature')(tree, {
+      domain: 'orders',
+      name: 'search',
+      prefix: true,
+      noApp: true,
+      entity: 'order',
+    });
+    expect(
+      readProjectConfiguration(tree, 'orders-feature-search').tags
+    ).toEqual(['domain:orders', 'type:feature']);
+    expect(tree.exists('libs/orders/domain/src/lib/entities/order.ts')).toBe(
+      true
+    );
+    expect(
+      tree.read(
+        'libs/orders/feature-search/src/lib/search.component.ts',
+        'utf8'
+      )
+    ).toContain('SearchComponent');
   });
 });
-*/

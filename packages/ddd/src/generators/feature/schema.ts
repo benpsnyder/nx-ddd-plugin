@@ -5,7 +5,7 @@
  * and run json-schema-to-typescript to regenerate this file.
  */
 
-export interface Schema {
+export interface FeatureOptions {
   /**
    * Library name
    */
@@ -45,7 +45,7 @@ export interface Schema {
   /**
    * A type to determine if and how to build the library.
    */
-  type?: 'internal' | 'buildable' | 'publishable';
+  type?: "internal" | "buildable" | "publishable";
   /**
    * For publishable libs: Official package name used in import statements
    */
@@ -54,5 +54,9 @@ export interface Schema {
    * Add ngrx for the domain (entity required)
    */
   ngrx?: boolean;
+  /**
+   * Don't connect the feature lib to an app
+   */
+  noApp?: boolean;
   [k: string]: any;
 }

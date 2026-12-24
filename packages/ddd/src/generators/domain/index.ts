@@ -1,24 +1,16 @@
-import {
-  chain,
-  externalSchematic,
-  Rule,
-  apply,
-  url,
-  template,
-  move,
-  mergeWith,
-  noop,
-} from '@angular-devkit/schematics';
-
+import { Tree, formatFiles, installPackagesTask, joinPathFragments, addDependenciesToPackageJson } from '@nrwl/devkit';
+import { libraryGenerator, applicationGenerator } from '@nrwl/angular/generators';
 import { strings } from '@angular-devkit/core';
-import { Schema } from './schema';
-import {
-  addDomainToLintingRules,
-  addNgrxImportsToApp,
-  addNgRxToPackageJson,
-} from '../rules';
+import { DomainOptions } from './schema';
+import { updateDepConst } from '../utils/update-dep-const';
+import { wrapAngularDevkitSchematic } from '@nrwl/devkit/ngcli-adapter';
+import { insertImport } from '@nrwl/workspace/src/utilities/ast-utils';
+import { insertNgModuleImport } from '@nrwl/angular/src/generators/utils';
+import * as ts from 'typescript';
+import { NGRX_VERSION } from '../utils/ngrx-version';
 
-export default function (options: Schema): Rule {
+export default async function (tree: Tree, options: DomainOptions) {
+
   const appName = strings.dasherize(options.name);
   const appNameAndDirectory = options.appDirectory
     ? `${options.appDirectory}/${appName}`
@@ -35,57 +27,100 @@ export default function (options: Schema): Rule {
   const libNameAndDirectory = options.directory
     ? `${options.directory}/${libName}`
     : libName;
-  const libNameAndDirectoryDasherized = strings
-    .dasherize(libNameAndDirectory)
-    .split('/')
-    .join('-');
   const libFolderPath = `libs/${libNameAndDirectory}`;
   const libLibFolder = `${libFolderPath}/domain/src/lib`;
 
-  const templateSource = apply(url('./files'), [
-    template({}),
-    move(`${libLibFolder}`),
-  ]);
+  // if (options.ngrx && !options.addApp) {
+  //   throw new Error(
+  //     `The 'ngrx' option may only be used when the 'addApp' option is used.`
+  //   );
+  // }
 
-  if (options.ngrx && !options.addApp) {
-    throw new Error(
-      `The 'ngrx' option may only be used when the 'addApp' option is used.`
-    );
+  await libraryGenerator(tree, {
+    name: 'domain',
+    directory: libNameAndDirectory,
+    tags: `domain:${libName},type:domain-logic`,
+    prefix: libName,
+    publishable: options.type === 'publishable',
+    buildable: options.type === 'buildable',
+    importPath: options.importPath
+  });
+
+  updateDepConst(tree, (depConst) => {
+    depConst.push({
+      sourceTag: `domain:${libName}`,
+      onlyDependOnLibsWithTags: [`domain:${libName}`, 'domain:shared'],
+    });
+  });
+
+  // generateFiles(
+  //   tree,
+  //   joinPathFragments(__dirname, './files'), // path to the file templates
+  //   libLibFolder,
+  //   {}
+  // );
+
+  tree.write(joinPathFragments(libLibFolder, './application/.gitkeep'), '');
+  tree.write(joinPathFragments(libLibFolder, './entities/.gitkeep'), '');
+  tree.write(joinPathFragments(libLibFolder, './infrastructure/.gitkeep'), '');
+
+  if (options.addApp) {
+    await applicationGenerator(tree, {
+      name: appName,
+      directory: options.appDirectory,
+      tags: `domain:${appName},type:app`,
+      style: 'scss',
+    });
   }
 
-  return chain([
-    externalSchematic('@nrwl/angular', 'lib', {
-      name: 'domain',
-      directory: libNameAndDirectory,
-      tags: `domain:${libName},type:domain-logic`,
-      style: 'scss',
-      prefix: libName,
-      publishable: options.type === 'publishable',
-      buildable: options.type === 'buildable',
-      importPath: options.importPath,
-    }),
-    addDomainToLintingRules(libName),
-    mergeWith(templateSource),
-    !options.addApp
-      ? noop()
-      : externalSchematic('@nrwl/angular', 'app', {
-          name: appName,
-          directory: options.appDirectory,
-          tags: `domain:${appName},type:app`,
-          style: 'scss',
-        }),
-    options.addApp && options.ngrx
-      ? chain([
-          externalSchematic('@ngrx/schematics', 'store', {
-            project: appNameAndDirectoryDasherized,
-            root: true,
-            minimal: true,
-            module: 'app.module.ts',
-            name: 'state',
-          }),
-          addNgrxImportsToApp(appModuleFilepath),
-          addNgRxToPackageJson(),
-        ])
-      : noop(),
-  ]);
+  if (options.addApp && options.ngrx) {
+    const generateStore = wrapAngularDevkitSchematic('@ngrx/schematics', 'store');
+
+    await generateStore(tree, {
+      project: appNameAndDirectoryDasherized,
+      root: true,
+      minimal: true,
+      module: 'app.module.ts',
+      name: 'state',
+    });
+
+    addNgrxImportsToApp(tree, appModuleFilepath);
+    addNgrxDependencies(tree);
+  }
+
+  await formatFiles(tree);
+  return () => {
+    installPackagesTask(tree);
+  };
+
+}
+
+function addNgrxDependencies(tree: Tree) {
+  addDependenciesToPackageJson(tree, {
+    '@ngrx/store': NGRX_VERSION,
+    '@ngrx/effects': NGRX_VERSION,
+    '@ngrx/entity': NGRX_VERSION,
+    '@ngrx/store-devtools': NGRX_VERSION,
+  }, {});
+}
+
+function addNgrxImportsToApp(tree: Tree, appModuleFilepath: string) {
+  const moduleSource = tree.read(appModuleFilepath).toString('utf-8');
+
+  const sourceFile = ts.createSourceFile(
+    appModuleFilepath,
+    moduleSource,
+    ts.ScriptTarget.Latest,
+    true
+  );
+
+  insertImport(
+    tree,
+    sourceFile,
+    appModuleFilepath,
+    'EffectsModule',
+    '@ngrx/effects');
+
+  insertNgModuleImport(tree, appModuleFilepath, 'EffectsModule.forRoot()');
+
 }
